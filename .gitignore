@@ -1,0 +1,19 @@
+# Biến môi trường chứa API key & cấu hình cá nhân (KHÔNG đẩy lên Git)
+.env
+
+# Node.js
+node_modules/
+bridge/node_modules/
+npm-debug.log*
+
+# Python
+.venv/
+agent/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Hệ điều hành & IDE
+.DS_Store
+Thumbs.db
+.vscode/

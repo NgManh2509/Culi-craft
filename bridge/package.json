@@ -1,0 +1,17 @@
+{
+  "name": "minebot-bridge",
+  "version": "0.1.0",
+  "description": "Node.js + Mineflayer bridge cho Minebot (Hybrid Python AI + Node.js)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "minecraft-data": "^3.119.0",
+    "mineflayer": "^4.39.0",
+    "mineflayer-pathfinder": "^2.4.5",
+    "ws": "^8.18.0"
+  }
+}
