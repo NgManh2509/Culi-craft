@@ -1,7 +1,19 @@
+import EventEmitter from 'node:events';
 import mineflayer from 'mineflayer';
+import { getWorldState } from './perception.js';
+import {
+  pathfinder,
+  configureMovements,
+  stopMovements,
+  scanNearby,
+  goToPlayer,
+  goToPosition,
+  explore,
+} from './action/movement.js';
 
-export class MinecraftBotManager {
+export class MinecraftBotManager extends EventEmitter {
   constructor(mcConfig) {
+    super();
     this.mcConfig = mcConfig;
     this.bot = null;
     this.status = {
@@ -27,9 +39,10 @@ export class MinecraftBotManager {
       host,
       port,
       username,
-      version, // false = tự nhận phiên bản server (hỗ trợ 1.20.4 / 1.21.1 / 1.21.4)
+      version,
     });
 
+    bot.loadPlugin(pathfinder);
     this.bot = bot;
 
     bot.on('login', () => {
@@ -38,25 +51,35 @@ export class MinecraftBotManager {
       console.log(`[MC] Đã đăng nhập thành công (${username}). Đang chờ vào thế giới...`);
     });
 
-    bot.once('spawn', () => {
+    bot.on('spawn', () => {
       this.status.spawned = true;
       this.status.mcVersion = bot.version;
+      configureMovements(bot);
+
       const pos = bot.entity?.position;
       const posText = pos
         ? `(${Math.floor(pos.x)}, ${Math.floor(pos.y)}, ${Math.floor(pos.z)})`
         : '(chưa xác định)';
       console.log(`[MC] Bot đã spawn! Phiên bản: ${bot.version} | Tọa độ: ${posText}`);
+
+      this.emit('event', { type: 'spawn', data: this.getHealth() });
     });
 
     bot.on('chat', (sender, message) => {
-      // Bỏ qua tin nhắn do chính bot gửi để tránh lặp vô hạn
       if (sender === bot.username) return;
       console.log(`[MC Chat] <${sender}> ${message}`);
 
-      // Phản hồi kiểm tra nhanh ở Phase 0
       if (message.trim().toLowerCase() === 'ping') {
         bot.chat('pong! Minebot đã sẵn sàng.');
       }
+
+      this.emit('event', { type: 'chat', data: { sender, message } });
+    });
+
+    bot.on('death', () => {
+      stopMovements(bot);
+      console.warn('[MC] Bot đã chết!');
+      this.emit('event', { type: 'death', data: {} });
     });
 
     bot.on('kicked', (reason) => {
@@ -65,6 +88,7 @@ export class MinecraftBotManager {
       this.status.spawned = false;
       this.status.lastError = `Bị kick khỏi server: ${text}`;
       console.warn(`[MC] ${this.status.lastError}`);
+      this.emit('event', { type: 'kicked', data: { reason: text } });
     });
 
     bot.on('error', (err) => {
@@ -75,7 +99,7 @@ export class MinecraftBotManager {
       if (err.code === 'ECONNREFUSED') {
         console.error(
           `[MC] Không kết nối được tới ${host}:${port}. ` +
-            'Hãy kiểm tra bạn đã bật "Open to LAN" và điền đúng MC_PORT trong file .env chưa!'
+          'Hãy kiểm tra bạn đã bật "Open to LAN" và điền đúng MC_PORT trong file .env chưa!'
         );
       } else {
         console.error(`[MC] Lỗi kết nối: ${this.status.lastError}`);
@@ -87,6 +111,7 @@ export class MinecraftBotManager {
       this.status.spawned = false;
       this.bot = null;
       console.log(`[MC] Đã ngắt kết nối khỏi server (${reason || 'end'}).`);
+      this.emit('event', { type: 'disconnected', data: { reason: reason || 'end' } });
     });
   }
 
@@ -97,6 +122,75 @@ export class MinecraftBotManager {
       position: pos
         ? { x: Math.round(pos.x), y: Math.round(pos.y), z: Math.round(pos.z) }
         : null,
+    };
+  }
+
+  getState() {
+    if (!this.bot || !this.status.spawned) {
+      return {
+        ok: false,
+        statusCode: 503,
+        error: 'Bot chưa vào thế giới Minecraft (chưa spawn).',
+      };
+    }
+
+    return {
+      ok: true,
+      statusCode: 200,
+      state: getWorldState(this.bot),
+    };
+  }
+
+  async executeAction(action, args = {}) {
+    if (!this.bot || !this.status.spawned) {
+      return {
+        ok: false,
+        statusCode: 503,
+        error: 'Bot chưa vào thế giới Minecraft (chưa spawn).',
+      };
+    }
+
+    const handlers = {
+      scan_nearby: () => scanNearby(this.bot, args),
+      go_to_player: () => goToPlayer(this.bot, args),
+      go_to_position: () => goToPosition(this.bot, args),
+      explore: () => explore(this.bot, args),
+    };
+
+    const handler = handlers[action];
+    if (!handler) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: `Action không được hỗ trợ: "${action}"`,
+      };
+    }
+
+    try {
+      const result = await handler();
+      return { statusCode: 200, action, ...result };
+    } catch (err) {
+      return {
+        ok: false,
+        statusCode: 500,
+        action,
+        error: err?.message || String(err),
+      };
+    }
+  }
+
+  stop() {
+    if (!this.bot || !this.status.spawned) {
+      return {
+        ok: false,
+        statusCode: 503,
+        error: 'Bot chưa vào thế giới Minecraft (chưa spawn).',
+      };
+    }
+
+    return {
+      statusCode: 200,
+      ...stopMovements(this.bot),
     };
   }
 
