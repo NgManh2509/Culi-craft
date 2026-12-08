@@ -22,3 +22,4 @@ GROQ_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b").strip() or "qwen/qwen3.
 LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.2").strip() or "0.2")
 LLM_TIMEOUT_SECONDS = float(os.getenv("LLM_TIMEOUT_SECONDS", "25").strip() or "25")
 LLM_COOLDOWN_SECONDS = int(os.getenv("LLM_COOLDOWN_SECONDS", "60").strip() or "60")
+MAX_AGENT_STEPS = int(os.getenv("MAX_AGENT_STEPS", "15").strip() or "15")

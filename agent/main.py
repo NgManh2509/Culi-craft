@@ -4,6 +4,8 @@ import sys
 
 import httpx
 
+
+
 from bridge_client import (
     ActionResult,
     BridgeClient,
@@ -14,6 +16,10 @@ from bridge_client import (
 from config import BRIDGE_BASE_URL, BRIDGE_WS_URL, OWNER_USERNAME
 
 
+from core.agent_loop import AgentLoop
+from llm.router import LLMRouter
+
+STOP_WORDS = {"stop", "dừng", "dung", "!stop", "hủy", "huy"}
 def configure_console_encoding() -> None:
     """Đảm bảo in tiếng Việt không bị lỗi font/encoding trên PowerShell Windows."""
     for stream in (sys.stdout, sys.stderr):
@@ -72,9 +78,10 @@ def log_action_result(label: str, result: ActionResult) -> None:
 class TaskController:
     """Quản lý tác vụ chạy nền để các lệnh di chuyển không chặn WebSocket (hỗ trợ !stop tức thì)."""
 
-    def __init__(self, client: BridgeClient) -> None:
+    def __init__(self, client: BridgeClient, agent_loop: AgentLoop | None = None) -> None:
         self._client = client
         self._task: asyncio.Task[None] | None = None
+        self._agent_loop = agent_loop
 
     @property
     def is_running(self) -> bool:
@@ -82,6 +89,9 @@ class TaskController:
 
     async def cancel(self, stop_bridge: bool = True) -> bool:
         had_task = self.is_running
+        if self._agent_loop is not None:
+            await self._agent_loop.request_stop(stop_bridge=stop_bridge)
+
         if self._task is not None and not self._task.done():
             self._task.cancel()
             try:
@@ -91,7 +101,7 @@ class TaskController:
         self._task = None
 
         stopped_ok = False
-        if stop_bridge:
+        if stop_bridge and self._agent_loop is None:
             try:
                 res = await self._client.stop()
                 stopped_ok = bool(res.get("ok"))
@@ -99,7 +109,6 @@ class TaskController:
                     print(f"[Agent] POST /stop: {res.get('error')}")
             except (httpx.HTTPError, BridgeError) as err:
                 print(f"[Agent] Lỗi khi gửi POST /stop: {err}")
-
         return had_task or stopped_ok
 
     async def start(
@@ -146,6 +155,7 @@ async def safe_chat(client: BridgeClient, message: str) -> None:
 async def handle_chat(
     client: BridgeClient,
     tasks: TaskController,
+    agent_loop: AgentLoop,
     sender: str,
     message: str,
 ) -> None:
@@ -155,7 +165,20 @@ async def handle_chat(
         return
 
     text = message.strip()
+    if not text or text.lower() == "ping":
+        return
+
+    if text.lower() in STOP_WORDS:
+        await tasks.cancel(stop_bridge=True)
+        print("[Agent] Đã dừng ngay theo yêu cầu.")
+        await safe_chat(client, "Đã dừng ngay!")
+        return
+
     if not text.startswith("!"):
+        async def _run_ai() -> None:
+            await agent_loop.run(text, sender=sender, announce=True)
+
+        await tasks.start("react", _run_ai)
         return
 
     parts = text.split()
@@ -165,8 +188,14 @@ async def handle_chat(
     if cmd == "!help":
         await safe_chat(
             client,
-            "Lệnh: !status | !come | !stop | !scan [target] | !explore [m] | !goto x y z",
+            "Chat tự nhiên để ra lệnh AI, hoặc dùng: !status | !come | !stop | !scan | !explore | !goto | !reset",
         )
+        return
+
+    if cmd == "!reset":
+        agent_loop.memory.clear()
+        print("[Agent] Đã xóa bộ nhớ hội thoại.")
+        await safe_chat(client, "Đã xóa trí nhớ hội thoại rồi nhé!")
         return
 
     if cmd == "!status":
@@ -304,13 +333,14 @@ async def handle_chat(
 async def handle_event(
     client: BridgeClient,
     tasks: TaskController,
+    agent_loop: AgentLoop,
     event: BridgeEvent,
 ) -> None:
     if event.type == "chat":
         sender = str(event.data.get("sender", ""))
         message = str(event.data.get("message", ""))
         if sender and message:
-            await handle_chat(client, tasks, sender, message)
+            await handle_chat(client, tasks, agent_loop, sender, message)
         return
 
     if event.type == "connected":
@@ -358,9 +388,35 @@ async def send_oneshot_chat(client: BridgeClient, message: str) -> None:
     else:
         print(f"[Agent] Gửi chat thất bại: {result.get('error')}")
 
+async def cli_input_loop(
+    client: BridgeClient,
+    tasks: TaskController,
+    agent_loop: AgentLoop,
+) -> None:
+    """Đọc lệnh gõ từ Terminal CLI song song với WebSocket từ Minecraft."""
+    cli_sender = OWNER_USERNAME or "CLI"
 
-async def run_phase1_listener(client: BridgeClient) -> None:
-    """Chế độ Phase 1: lắng nghe WS /events và xử lý lệnh chat !come, !status, !stop..."""
+    def _read_line() -> str | None:
+        try:
+            return input()
+        except EOFError:
+            return None
+
+    while True:
+        line = await asyncio.to_thread(_read_line)
+        if line is None:
+            return
+        cleaned = line.strip()
+        if not cleaned:
+            continue
+        if cleaned.lower() in {"exit", "quit"}:
+            print("[Agent] Đang thoát theo lệnh Terminal...")
+            return
+        await handle_chat(client, tasks, agent_loop, cli_sender, cleaned)
+
+
+async def run_agent_listener(client: BridgeClient) -> None:
+    """Lắng nghe đồng thời WS /events từ Minecraft và Terminal CLI qua vòng lặp ReAct."""
     health = await client.get_health()
     bot = health.bot
     print(
@@ -374,17 +430,48 @@ async def run_phase1_listener(client: BridgeClient) -> None:
         )
 
     owner_info = OWNER_USERNAME or "(tất cả người chơi — chưa đặt OWNER_USERNAME)"
+    router = LLMRouter()
+    agent_loop = AgentLoop(client, router)
+    tasks = TaskController(client, agent_loop=agent_loop)
+    models_info = " -> ".join(f"{p.name} ({p.model})" for p in router.providers)
+
     print(f"[Agent] Chủ sở hữu được phép ra lệnh: {owner_info}")
+    print(f"[Agent] Não AI sẵn sàng: {models_info}")
     print(
-        "[Agent] Đang lắng nghe lệnh trong chat Minecraft: "
-        "!status, !come, !stop, !scan, !explore, !goto, !help (Ctrl+C để thoát)"
+        "[Agent] Chat tiếng Việt tự nhiên trong game hoặc gõ trực tiếp ở Terminal! "
+        "(gõ 'dừng' để hủy, '!help' để xem lệnh nhanh, 'exit' hoặc Ctrl+C để thoát)"
     )
 
-    tasks = TaskController(client)
-    try:
+    async def _ws_loop() -> None:
         async for event in client.listen_events():
-            await handle_event(client, tasks, event)
+            await handle_event(client, tasks, agent_loop, event)
+
+    running_tasks: list[asyncio.Task[None]] = [
+        asyncio.create_task(_ws_loop(), name="ws_events")
+    ]
+    if sys.stdin.isatty():
+        running_tasks.append(
+            asyncio.create_task(
+                cli_input_loop(client, tasks, agent_loop),
+                name="cli_input",
+            )
+        )
+
+    try:
+        done, pending = await asyncio.wait(
+            running_tasks,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+        for task in done:
+            exc = task.exception()
+            if exc is not None and not isinstance(exc, asyncio.CancelledError):
+                raise exc
     finally:
+        for task in running_tasks:
+            if not task.done():
+                task.cancel()
         await tasks.cancel(stop_bridge=False)
 
 
@@ -396,7 +483,7 @@ async def async_main() -> None:
                 message = " ".join(sys.argv[1:]).strip()
                 await send_oneshot_chat(client, message)
             else:
-                await run_phase1_listener(client)
+                await run_agent_listener(client)
         except httpx.ConnectError:
             print(
                 "[Agent] Không kết nối được tới Node.js Bridge!\n"
