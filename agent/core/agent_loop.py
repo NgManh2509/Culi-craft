@@ -113,7 +113,7 @@ class AgentLoop:
                 f"[ReAct Step {step}/{self.max_steps}] "
                 f"({res.provider}/{res.model}) tools={tool_names} text={res.text!r}"
             )
-            self.memory.add_assistant(text=res.text, tool_calls=res.tool_calls)
+            self.memory.add_assistant(text=res.text, tool_calls=res.tool_calls, thought_signatures=res.thought_signatures,)
 
             if not res.tool_calls:
                 reply = res.text or "Xong rồi nhé!"

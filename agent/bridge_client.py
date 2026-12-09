@@ -35,6 +35,28 @@ class NearbyPlayer(BaseModel):
     distance: float
     position: Position
 
+class NearbyEntity(BaseModel):
+    name: str
+    type: str = "unknown"
+    kind: str = ""
+    distance: float
+    position: Position
+
+
+class NearbyItem(BaseModel):
+    name: str
+    count: int = 1
+    distance: float
+    position: Position
+
+
+class Equipment(BaseModel):
+    head: str | None = None
+    torso: str | None = None
+    legs: str | None = None
+    feet: str | None = None
+    offHand: str | None = None
+
 
 class WorldState(BaseModel):
     username: str
@@ -44,9 +66,12 @@ class WorldState(BaseModel):
     position: Position
     time: WorldTime
     heldItem: ItemStack | None = None
+    equipment: Equipment = Field(default_factory=Equipment)
     inventory: list[ItemStack] = Field(default_factory=list)
     nearbyPlayers: list[NearbyPlayer] = Field(default_factory=list)
     nearbyBlocks: dict[str, int] = Field(default_factory=dict)
+    nearbyEntities: list[NearbyEntity] = Field(default_factory=list)
+    nearbyItems: list[NearbyItem] = Field(default_factory=list)
 
 
 class BotHealth(BaseModel):
@@ -91,7 +116,7 @@ class BridgeClient:
         base_url: str = BRIDGE_BASE_URL,
         ws_url: str = BRIDGE_WS_URL,
         default_timeout: float = 5.0,
-        action_timeout: float = 40.0,
+        action_timeout: float = 90.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.ws_url = ws_url

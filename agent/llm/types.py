@@ -11,6 +11,7 @@ class ToolCall:
 class LLMRes:
     text: str
     tool_calls: list[ToolCall] = field(default_factory=list)
+    thought_signatures: list[str] = field(default_factory=list)
     provider: str = ""
     model: str = ""
 

@@ -12,13 +12,20 @@ class ConversationMem:
         self._messages.append({"role": "user", "content": text})
         self._trim()
 
-    def add_assistant(self, text: str = "", tool_calls: list[ToolCall] | None = None) -> None:
+    def add_assistant(
+        self,
+        text: str = "",
+        tool_calls: list[ToolCall] | None = None,
+        thought_signatures: list[str] | None = None,
+    ) -> None:
         msg: dict[str, Any] = {"role": "assistant", "content": text or ""}
         if tool_calls:
             msg["tool_calls"] = [
                 {"id": tc.id, "name": tc.name, "arguments": tc.arguments}
                 for tc in tool_calls
             ]
+        if thought_signatures:
+            msg["thought_signatures"] = list(thought_signatures)
         self._messages.append(msg)
         self._trim()
 

@@ -38,6 +38,18 @@ def format_state(state: WorldState) -> str:
         if state.heldItem
         else "Tay không"
     )
+    equip_parts = [
+        f"{label}: {val}"
+        for label, val in (
+            ("mũ", state.equipment.head),
+            ("áo", state.equipment.torso),
+            ("quần", state.equipment.legs),
+            ("giày", state.equipment.feet),
+            ("tay phụ", state.equipment.offHand),
+        )
+        if val
+    ]
+    equip_text = ", ".join(equip_parts) if equip_parts else "Không mặc"
     inventory_text = (
         ", ".join(f"{item.name} x{item.count}" for item in state.inventory)
         if state.inventory
@@ -53,6 +65,16 @@ def format_state(state: WorldState) -> str:
         if state.nearbyBlocks
         else "Không có"
     )
+    entities_text = (
+        ", ".join(f"{e.name} ({e.distance}m)" for e in state.nearbyEntities[:10])
+        if state.nearbyEntities
+        else "Không có"
+    )
+    items_text = (
+        ", ".join(f"{it.name} x{it.count} ({it.distance}m)" for it in state.nearbyItems[:10])
+        if state.nearbyItems
+        else "Không có"
+    )
 
     lines = [
         "================ TRẠNG THÁI BOT ================",
@@ -61,8 +83,11 @@ def format_state(state: WorldState) -> str:
         f"Tọa độ   : ({state.position.x:.1f}, {state.position.y:.1f}, {state.position.z:.1f})",
         f"Thời gian: {day_label} (tick {state.time.timeOfDay})",
         f"Đang cầm : {held_text}",
+        f"Đang mặc : {equip_text}",
         f"Túi đồ   : {inventory_text}",
         f"Người gần: {players_text}",
+        f"Mob gần  : {entities_text}",
+        f"Đồ rơi   : {items_text}",
         f"Block gần: {blocks_text}",
         "================================================",
     ]
@@ -260,20 +285,34 @@ async def handle_chat(
         extra = result.model_extra or {}
         blocks = extra.get("blocks") or []
         players = extra.get("players") or []
+        entities = extra.get("entities") or []
+        items = extra.get("items") or []
         actual_radius = extra.get("radius", radius)
 
         print(
             f"[Agent Scan] Bán kính {actual_radius}m | "
-            f"{len(blocks)} block | {len(players)} người chơi"
+            f"{len(blocks)} block | {len(players)} người chơi | "
+            f"{len(entities)} mob | {len(items)} đồ rơi"
         )
         for blk in blocks[:10]:
             print(
-                f"  - {blk.get('name')} tại ({blk.get('x')}, {blk.get('y')}, {blk.get('z')}) "
+                f"  - [Block] {blk.get('name')} tại ({blk.get('x')}, {blk.get('y')}, {blk.get('z')}) "
                 f"[{blk.get('distance')}m]"
+            )
+        for ent in entities[:10]:
+            print(
+                f"  - [Mob] {ent.get('name')} ({ent.get('type')}) tại "
+                f"({ent.get('x')}, {ent.get('y')}, {ent.get('z')}) [{ent.get('distance')}m]"
+            )
+        for it in items[:10]:
+            print(
+                f"  - [Item] {it.get('name')} x{it.get('count', 1)} tại "
+                f"({it.get('x')}, {it.get('y')}, {it.get('z')}) [{it.get('distance')}m]"
             )
         await safe_chat(
             client,
-            f"Quét {actual_radius}m ({target or 'mặc định'}): thấy {len(blocks)} block, {len(players)} người chơi.",
+            f"Quét {actual_radius}m ({target or 'mặc định'}): "
+            f"{len(blocks)} block, {len(entities)} mob, {len(items)} đồ rơi, {len(players)} người chơi.",
         )
         return
 

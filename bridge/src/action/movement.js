@@ -5,11 +5,72 @@ const { GoalNear, GoalBlock, GoalXZ } = goals;
 
 export { pathfinder };
 
-export function configureMovements(bot) {
+export const FLOWERS = new Set([
+    'dandelion',
+    'poppy',
+    'blue_orchid',
+    'allium',
+    'azure_bluet',
+    'red_tulip',
+    'orange_tulip',
+    'white_tulip',
+    'pink_tulip',
+    'oxeye_daisy',
+    'cornflower',
+    'lily_of_the_valley',
+    'wither_rose',
+    'torchflower',
+    'sunflower',
+    'lilac',
+    'rose_bush',
+    'peony',
+    'pitcher_plant',
+    'pink_petals',
+    'spore_blossom',
+    'flowering_azalea',
+    'flowering_azalea_leaves',
+    'chorus_flower',
+]);
+
+const SCAFFOLD_NAMES = [
+    'dirt',
+    'cobblestone',
+    'cobbled_deepslate',
+    'netherrack',
+    'andesite',
+    'diorite',
+    'granite',
+    'tuff',
+];
+
+export const PROTECTED_BLOCK_PATTERN =
+    /chest|furnace|smoker|crafting_table|bed|door|trapdoor|fence|gate|glass|pane|planks|stairs|slab|torch|lantern|bookshelf|anvil|enchanting|brewing|spawner|shulker|banner|sign/;
+
+export function createMovements(bot, { allowDig = false, allowTower = true } = {}) {
     const movements = new Movements(bot);
     movements.canOpenDoors = true;
-    movements.canDig = false;
-    movements.allow1by1towers = false;
+    movements.canDig = allowDig;
+    movements.allow1by1towers = allowTower;
+    movements.placeCost = 6;
+    movements.digCost = 10;
+
+    movements.scafoldingBlocks = [];
+    for (const name of SCAFFOLD_NAMES) {
+        const item = bot.registry?.itemsByName?.[name];
+        if (item) movements.scafoldingBlocks.push(item.id);
+    }
+
+    for (const block of bot.registry?.blocksArray || []) {
+        if (PROTECTED_BLOCK_PATTERN.test(block.name)) {
+            movements.blocksCantBreak.add(block.id);
+        }
+    }
+
+    return movements;
+}
+
+export function configureMovements(bot) {
+    const movements = createMovements(bot, { allowDig: false, allowTower: true });
     bot.pathfinder.setMovements(movements);
     return movements;
 }
@@ -29,7 +90,7 @@ export function stopMovements(bot) {
     };
 }
 
-async function gotoWithTimeout(bot, goal, timeoutMs = 20_000) {
+async function runGotoOnce(bot, goal, timeoutMs) {
     let timedOut = false;
     const timer = setTimeout(() => {
         timedOut = true;
@@ -44,10 +105,7 @@ async function gotoWithTimeout(bot, goal, timeoutMs = 20_000) {
             goal.isEnd(pos) ||
             goal.isEnd(bot.entity.position.offset(0, 0.5, 0).floored());
         if (!reached) {
-            return {
-                ok: false,
-                error: 'Không tìm thấy đường đi tới mục tiêu.',
-            };
+            return { ok: false, noPath: true, error: 'Không tìm thấy đường đi tới mục tiêu.' };
         }
         return { ok: true };
     } catch (err) {
@@ -57,9 +115,26 @@ async function gotoWithTimeout(bot, goal, timeoutMs = 20_000) {
         if (err?.name === 'GoalChanged' || err?.name === 'PathStopped') {
             return { ok: false, stopped: true, error: 'Đã dừng di chuyển theo yêu cầu.' };
         }
-        return { ok: false, error: err?.message || String(err) };
+        const msg = err?.message || String(err);
+        const noPath = err?.name === 'NoPath' || err?.name === 'Timeout' || /no path|cannot reach/i.test(msg);
+        return { ok: false, noPath, error: msg };
     } finally {
         clearTimeout(timer);
+    }
+}
+
+export async function gotoWithTimeout(bot, goal, timeoutMs = 20_000, { allowDigFallback = true } = {}) {
+    const first = await runGotoOnce(bot, goal, timeoutMs);
+    if (first.ok || first.stopped || !allowDigFallback || !first.noPath) {
+        return first;
+    }
+
+    console.log('[Movement] Bị kẹt đường, bật tạm chế độ đào bậc thang thoát hố...');
+    bot.pathfinder.setMovements(createMovements(bot, { allowDig: true, allowTower: true }));
+    try {
+        return await runGotoOnce(bot, goal, timeoutMs);
+    } finally {
+        configureMovements(bot);
     }
 }
 
@@ -196,7 +271,7 @@ export async function explore(bot, { distance = 16, timeoutMs = 20_000 } = {}) {
 }
 
 export function scanNearby(bot, { target = '', radius = 24 } = {}) {
-    const keyword = String(target).trim().toLowerCase();
+    const keyword = String(target).trim().toLowerCase().replace(/^minecraft:/, '');
     const maxDist = Math.min(Math.max(Number(radius) || 24, 4), 48);
 
     const positions = bot.findBlocks({
@@ -205,8 +280,15 @@ export function scanNearby(bot, { target = '', radius = 24 } = {}) {
             if (!keyword) {
                 return /log|ore|crafting_table|furnace|chest|water/.test(block.name);
             }
-            if (keyword === 'wood' || keyword === 'log') {
-                return block.name.endsWith('_log');
+            if (['wood', 'log', 'logs', 'tree', 'trees', 'go', 'gỗ', 'cay', 'cây'].includes(keyword)) {
+                return (
+                    block.name.endsWith('_log') ||
+                    block.name.endsWith('_wood') ||
+                    block.name.endsWith('_stem')
+                );
+            }
+            if (['flower', 'flowers', 'hoa'].includes(keyword)) {
+                return FLOWERS.has(block.name);
             }
             return block.name.includes(keyword);
         },
@@ -235,5 +317,87 @@ export function scanNearby(bot, { target = '', radius = 24 } = {}) {
             distance: Number(p.entity.position.distanceTo(bot.entity.position).toFixed(1)),
         }));
 
-    return { ok: true, radius: maxDist, blocks, players };
+    const LIVING_TYPES = new Set([
+        'hostile',
+        'mob',
+        'animal',
+        'passive',
+        'water_creature',
+        'ambient',
+        'npc',
+    ]);
+
+    const entities = Object.values(bot.entities)
+        .filter((e) => {
+            if (!e || e === bot.entity || !e.position || e.type === 'player') return false;
+            const dist = e.position.distanceTo(bot.entity.position);
+            if (dist > maxDist) return false;
+
+            const name = String(e.name || '').toLowerCase();
+            const display = String(e.displayName || '').toLowerCase();
+            const kind = String(e.kind || '').toLowerCase();
+            const isLiving = LIVING_TYPES.has(e.type) || kind.includes('mob');
+
+            if (!keyword) return isLiving;
+            if (['hostile', 'monster', 'enemy', 'quai', 'quái'].includes(keyword)) {
+                return e.type === 'hostile' || kind.includes('hostile');
+            }
+            if (['mob', 'mobs'].includes(keyword)) return isLiving;
+            if (['animal', 'passive'].includes(keyword)) {
+                return e.type === 'animal' || e.type === 'passive' || kind.includes('passive');
+            }
+            return name.includes(keyword) || display.includes(keyword);
+        })
+        .map((e) => ({
+            name: e.name || 'unknown',
+            type: e.type || 'unknown',
+            kind: e.kind || '',
+            x: Math.round(e.position.x),
+            y: Math.round(e.position.y),
+            z: Math.round(e.position.z),
+            distance: Number(e.position.distanceTo(bot.entity.position).toFixed(1)),
+        }))
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 20);
+
+    const items = Object.values(bot.entities)
+        .filter((e) => {
+            if (!e || !e.position) return false;
+            const isItem = e.name === 'item' || e.name === 'item_stack';
+            return isItem && e.position.distanceTo(bot.entity.position) <= maxDist;
+        })
+        .map((e) => {
+            let itemName = 'dropped_item';
+            let count = 1;
+            try {
+                const dropped = typeof e.getDroppedItem === 'function' ? e.getDroppedItem() : null;
+                if (dropped?.name) {
+                    itemName = dropped.name;
+                    count = dropped.count || 1;
+                }
+            } catch {
+                // Bỏ qua nếu metadata chưa đồng bộ
+            }
+            return {
+                name: itemName,
+                count,
+                x: Math.round(e.position.x),
+                y: Math.round(e.position.y),
+                z: Math.round(e.position.z),
+                distance: Number(e.position.distanceTo(bot.entity.position).toFixed(1)),
+            };
+        })
+        .filter((it) => {
+            if (!keyword || ['item', 'items', 'drop', 'drops', 'do roi', 'đồ rơi'].includes(keyword)) {
+                return true;
+            }
+            if (['flower', 'flowers', 'hoa'].includes(keyword)) {
+                return FLOWERS.has(it.name.toLowerCase());
+            }
+            return it.name.toLowerCase().includes(keyword);
+        })
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, 15);
+
+    return { ok: true, radius: maxDist, blocks, players, entities, items };
 }

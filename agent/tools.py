@@ -11,8 +11,9 @@ TOOLS: tuple[ToolSpec, ...] = (
     ToolSpec(
         name="scan_nearby",
         description=(
-            "Quét các block tài nguyên (gỗ, đá, quặng, bàn chế tạo, lò nung, rương...) "
-            "và danh sách người chơi xung quanh bot."
+            "Quét các block tài nguyên (gỗ, đá, quặng, bàn chế tạo, lò nung, rương...), "
+            "người chơi, sinh vật/quái vật (zombie, skeleton, creeper, động vật...) "
+            "và vật phẩm rơi dưới đất (rìu, cúp, gỗ rơi...) xung quanh bot."
         ),
         parameters={
             "type": "object",
@@ -20,8 +21,8 @@ TOOLS: tuple[ToolSpec, ...] = (
                 "target": {
                     "type": "string",
                     "description": (
-                        "Từ khóa block cần tìm (vd: 'wood', 'iron_ore', 'crafting_table'). "
-                        "Để trống để quét các block quan trọng mặc định."
+                        "Từ khóa block, mob hoặc vật phẩm rơi cần tìm (vd: 'wood', 'flowers', 'iron_ore', "
+                        "'zombie', 'hostile', 'cow', 'axe', 'item'). Để trống để quét mặc định."
                     ),
                 },
                 "radius": {
@@ -80,6 +81,147 @@ TOOLS: tuple[ToolSpec, ...] = (
                 "distance": {
                     "type": "integer",
                     "description": "Khoảng cách đi khám phá tính theo block (mặc định 16).",
+                },
+            },
+            "required": [],
+        },
+    ),
+    ToolSpec(
+        name="chop_tree",
+        description=(
+            "Chặt TRỌN VẸN nguyên một hoặc nhiều cái cây từ gốc tới ngọn (gom toàn bộ thân và cành nối liền nhau) "
+            "rồi tự nhặt gỗ rơi. Dùng tool này khi người chơi bảo chặt cây (vd: 'chop the tree', 'chặt cây cạnh tôi')."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer",
+                    "description": "Số lượng CÂY cần chặt trọn vẹn (từ 1 đến 5, mặc định 1).",
+                },
+                "nearPlayer": {
+                    "type": "string",
+                    "description": "Tên người chơi để ưu tiên chọn cây gần người đó nhất (tùy chọn).",
+                },
+                "radius": {
+                    "type": "integer",
+                    "description": "Bán kính tìm cây tính theo block (mặc định 32).",
+                },
+            },
+            "required": [],
+        },
+    ),
+    ToolSpec(
+        name="collect_block",
+        description=(
+            "Tìm, tự cầm công cụ phù hợp, đào một SỐ LƯỢNG BLOCK cụ thể "
+            "(vd: 'stone', 'coal_ore', 'iron_ore', 'dirt', hoặc đúng N cục gỗ) và tự nhặt đồ rơi."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "blockName": {
+                    "type": "string",
+                    "description": "Tên block hoặc nhóm tài nguyên cần đào (vd: 'wood', 'flowers', 'stone', 'iron_ore').",
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Số lượng block cần thu thập (từ 1 đến 32, mặc định 1).",
+                },
+                "radius": {
+                    "type": "integer",
+                    "description": "Bán kính tìm kiếm block (mặc định 32).",
+                },
+            },
+            "required": ["blockName"],
+        },
+    ),
+    ToolSpec(
+        name="eat_food",
+        description="Ăn thức ăn trong túi đồ để hồi thanh đói.",
+        parameters={
+            "type": "object",
+            "properties": {
+                "foodName": {
+                    "type": "string",
+                    "description": "Tên món ăn cụ thể (tùy chọn, để trống để tự chọn món tốt nhất).",
+                },
+            },
+            "required": [],
+        },
+    ),
+    ToolSpec(
+        name="equip_item",
+        description=(
+            "Cầm công cụ/vũ khí lên tay, mặc giáp từ túi đồ, hoặc cởi trang bị đang mặc "
+            "(truyền unequip=true) để cất lại vào túi."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "itemName": {
+                    "type": "string",
+                    "description": (
+                        "Tên vật phẩm hoặc nhóm cần mặc/cởi (vd: 'stone_pickaxe', 'iron_helmet', "
+                        "'shield', hoặc 'armor' khi unequip=true để cởi hết giáp)."
+                    ),
+                },
+                "destination": {
+                    "type": "string",
+                    "description": "Vị trí trang bị ('hand', 'off-hand', 'head', 'torso', 'legs', 'feet'). Để trống để tự nhận diện.",
+                },
+                "unequip": {
+                    "type": "boolean",
+                    "description": "Đặt true để cởi giáp/khiên đang mặc cất về túi đồ (mặc định false).",
+                },
+            },
+            "required": [],
+        },
+    ),
+    ToolSpec(
+        name="give_item",
+        description=(
+            "Chạy lại gần người chơi và thả (ném) vật phẩm cho họ. "
+            "Tự động cởi và thả luôn cả giáp đang mặc (hỗ trợ itemName='armor' để cởi & đưa hết giáp) hoặc khiên ở tay phụ."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "itemName": {
+                    "type": "string",
+                    "description": "Tên vật phẩm hoặc nhóm cần đưa (vd: 'armor', 'iron_helmet', 'shield', 'wood', 'flowers').",
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Số lượng muốn thả (mặc định 1; với 'armor' mặc định đưa hết tất cả món giáp đang có).",
+                },
+                "playerName": {
+                    "type": "string",
+                    "description": "Tên chính xác của người chơi nhận đồ.",
+                },
+            },
+            "required": ["itemName", "playerName"],
+        },
+    ),
+    ToolSpec(
+        name="pickup_items",
+        description=(
+            "Chạy thẳng vào đúng vị trí vật phẩm rơi dưới đất (kiếm, rìu, gỗ, đồ ăn rơi...) "
+            "để nhặt vào túi đồ."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "itemName": {
+                    "type": "string",
+                    "description": (
+                        "Từ khóa tên vật phẩm cần nhặt (vd: 'sword', 'axe', 'iron_sword', 'log'). "
+                        "Để trống để nhặt tất cả đồ rơi gần đó."
+                    ),
+                },
+                "radius": {
+                    "type": "integer",
+                    "description": "Bán kính tìm đồ rơi (mặc định 6 cho đồ trước mặt/quanh chân; chỉ dùng 16–32 khi được yêu cầu nhặt diện rộng).",
                 },
             },
             "required": [],

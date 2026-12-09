@@ -11,6 +11,10 @@ import {
   explore,
 } from './action/movement.js';
 
+import { chopTree, collectBlock } from './action/gathering.js';
+import { eatFood, equipItem, giveItem, pickupItems } from './action/survival.js';
+import { attachReflexes } from './action/reflexes.js';
+
 export class MinecraftBotManager extends EventEmitter {
   constructor(mcConfig) {
     super();
@@ -25,6 +29,8 @@ export class MinecraftBotManager extends EventEmitter {
       port: mcConfig.port,
       lastError: null,
     };
+    this.busy = false;
+    this.aborted = false;
   }
 
   connect() {
@@ -40,9 +46,11 @@ export class MinecraftBotManager extends EventEmitter {
       port,
       username,
       version,
+      hideErrors: true,
     });
 
     bot.loadPlugin(pathfinder);
+    attachReflexes(bot, { isBusy: () => this.busy });
     this.bot = bot;
 
     bot.on('login', () => {
@@ -77,6 +85,8 @@ export class MinecraftBotManager extends EventEmitter {
     });
 
     bot.on('death', () => {
+      this.aborted = true;
+      this.busy = false;
       stopMovements(bot);
       console.warn('[MC] Bot đã chết!');
       this.emit('event', { type: 'death', data: {} });
@@ -86,17 +96,24 @@ export class MinecraftBotManager extends EventEmitter {
       const text = typeof reason === 'string' ? reason : JSON.stringify(reason);
       this.status.connected = false;
       this.status.spawned = false;
+      this.aborted = true;
+      this.busy = false;
       this.status.lastError = `Bị kick khỏi server: ${text}`;
       console.warn(`[MC] ${this.status.lastError}`);
       this.emit('event', { type: 'kicked', data: { reason: text } });
     });
 
     bot.on('error', (err) => {
-      this.status.connected = false;
-      this.status.spawned = false;
+      if (err?.name === 'PartialReadError' || err?.partialReadError) {
+        console.warn(`[MC] Bỏ qua lỗi đọc packet (${err.message}). Bot vẫn đang online.`);
+        return;
+      }
+
       this.status.lastError = err.message || String(err);
 
       if (err.code === 'ECONNREFUSED') {
+        this.status.connected = false;
+        this.status.spawned = false;
         console.error(
           `[MC] Không kết nối được tới ${host}:${port}. ` +
           'Hãy kiểm tra bạn đã bật "Open to LAN" và điền đúng MC_PORT trong file .env chưa!'
@@ -109,6 +126,8 @@ export class MinecraftBotManager extends EventEmitter {
     bot.on('end', (reason) => {
       this.status.connected = false;
       this.status.spawned = false;
+      this.aborted = true;
+      this.busy = false;
       this.bot = null;
       console.log(`[MC] Đã ngắt kết nối khỏi server (${reason || 'end'}).`);
       this.emit('event', { type: 'disconnected', data: { reason: reason || 'end' } });
@@ -150,11 +169,18 @@ export class MinecraftBotManager extends EventEmitter {
       };
     }
 
+    const ctx = { isAborted: () => this.aborted };
     const handlers = {
       scan_nearby: () => scanNearby(this.bot, args),
       go_to_player: () => goToPlayer(this.bot, args),
       go_to_position: () => goToPosition(this.bot, args),
       explore: () => explore(this.bot, args),
+      chop_tree: () => chopTree(this.bot, args, ctx),
+      collect_block: () => collectBlock(this.bot, args, ctx),
+      eat_food: () => eatFood(this.bot, args),
+      equip_item: () => equipItem(this.bot, args),
+      give_item: () => giveItem(this.bot, args),
+      pickup_items: () => pickupItems(this.bot, args, ctx),
     };
 
     const handler = handlers[action];
@@ -166,6 +192,8 @@ export class MinecraftBotManager extends EventEmitter {
       };
     }
 
+    this.aborted = false;
+    this.busy = true;
     try {
       const result = await handler();
       return { statusCode: 200, action, ...result };
@@ -176,6 +204,8 @@ export class MinecraftBotManager extends EventEmitter {
         action,
         error: err?.message || String(err),
       };
+    } finally {
+      this.busy = false;
     }
   }
 
@@ -188,6 +218,12 @@ export class MinecraftBotManager extends EventEmitter {
       };
     }
 
+    this.aborted = true;
+    try {
+      this.bot.stopDigging();
+    } catch {
+      // Bỏ qua nếu bot không đang đào
+    }
     return {
       statusCode: 200,
       ...stopMovements(this.bot),

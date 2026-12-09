@@ -39,6 +39,13 @@ class GeminiProvider:
                     }
                 )
             elif role == "assistant":
+                for sig in msg.get("thought_signatures") or []:
+                    steps.append(
+                        {
+                            "type": "thought",
+                            "signature": sig,
+                        }
+                    )
                 if content_text:
                     steps.append(
                         {
@@ -66,6 +73,21 @@ class GeminiProvider:
                 )
 
         return steps
+
+    @staticmethod
+    def _extract_thought_signatures(steps: Any) -> list[str]:
+        signatures: list[str] = []
+        if not steps:
+            return signatures
+
+        for step in steps:
+            if getattr(step, "type", None) != "thought":
+                continue
+            sig = getattr(step, "signature", None)
+            if isinstance(sig, str) and sig:
+                signatures.append(sig)
+
+        return signatures
 
     def _parse_tool_calls(self, steps: Any) -> list[ToolCall]:
         parsed: list[ToolCall] = []
@@ -129,11 +151,14 @@ class GeminiProvider:
                 is_rate_limit=is_rate_limit,
             ) from err
 
-        tool_calls = self._parse_tool_calls(getattr(interaction, "steps", None))
+        raw_steps = getattr(interaction, "steps", None)
+        tool_calls = self._parse_tool_calls(raw_steps)
+        thought_signatures = self._extract_thought_signatures(raw_steps)
         text = (getattr(interaction, "output_text", None) or "").strip()
         return LLMRes(
             text=text,
             tool_calls=tool_calls,
+            thought_signatures=thought_signatures,
             provider=self.name,
             model=self.model,
         )
