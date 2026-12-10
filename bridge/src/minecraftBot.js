@@ -12,6 +12,7 @@ import {
 } from './action/movement.js';
 
 import { chopTree, collectBlock } from './action/gathering.js';
+import { craftItem, placeBlock, smeltItem } from './action/crafting.js';
 import { eatFood, equipItem, giveItem, pickupItems } from './action/survival.js';
 import { attachReflexes } from './action/reflexes.js';
 
@@ -181,6 +182,9 @@ export class MinecraftBotManager extends EventEmitter {
       equip_item: () => equipItem(this.bot, args),
       give_item: () => giveItem(this.bot, args),
       pickup_items: () => pickupItems(this.bot, args, ctx),
+      place_block: () => placeBlock(this.bot, args),
+      craft_item: () => craftItem(this.bot, args),
+      smelt_item: () => smeltItem(this.bot, args, ctx),
     };
 
     const handler = handlers[action];

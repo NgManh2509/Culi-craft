@@ -227,8 +227,8 @@ export async function giveItem(bot, { itemName, count, playerName } = {}) {
         return { ok: false, error: `Không có "${itemName}" trong túi đồ hay trên người để đưa.` };
     }
 
-    const isArmorGroup = ['armor', 'armour', 'giáp', 'giap'].includes(keyword);
-    const defaultCount = isArmorGroup ? totalAvailable : 1;
+    const isGroupAll = ['armor', 'armour', 'giáp', 'giap', 'flowers'].includes(keyword);
+    const defaultCount = isGroupAll ? totalAvailable : 1;
     const requested = Math.max(1, Number(count) || defaultCount);
     const amountToGive = Math.min(requested, totalAvailable);
 

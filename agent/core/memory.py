@@ -3,8 +3,8 @@ from typing import Any
 from llm.types import ToolCall
 
 class ConversationMem:
-    def __init__(self, max_mess: int = 20) -> None:
-        self.max_mess = max(4, max_mess)
+    def __init__(self, max_mess: int = 40) -> None:
+        self.max_mess = max(8, max_mess)
         self._messages: list[dict[str, Any]] = []
 
     def add_user(self, content: str, sender: str = "") -> None:
@@ -48,9 +48,24 @@ class ConversationMem:
     def _trim(self) -> None:
         if len(self._messages) <= self.max_mess:
             return
-        self._messages = self._messages[-self.max_mess:]
-        while self._messages and self._messages[0].get("role") != "user":
-            self._messages.pop(0)
+
+        last_user_idx = -1
+        for i in range(len(self._messages) - 1, -1, -1):
+            if self._messages[i].get("role") == "user":
+                last_user_idx = i
+                break
+
+        trimmed = self._messages[-self.max_mess:]
+        while trimmed and trimmed[0].get("role") != "user":
+            trimmed.pop(0)
+
+        if not trimmed and last_user_idx >= 0:
+            tail = self._messages[-(self.max_mess - 1):]
+            while tail and tail[0].get("role") == "tool":
+                tail.pop(0)
+            trimmed = [self._messages[last_user_idx], *tail]
+
+        self._messages = trimmed
 
     def get_messages(self) -> list[dict[str, Any]]:
         return list(self._messages)

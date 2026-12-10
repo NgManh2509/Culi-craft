@@ -139,16 +139,16 @@ async function equipBestTool(bot, block) {
 }
 
 async function collectNearbyDrops(bot, originPos, isAborted = () => false) {
-    await sleep(350);
+    await sleep(550);
     const hasNearbyDrop = Object.values(bot.entities).some(
         (e) =>
             e &&
             e.position &&
             (e.name === 'item' || e.name === 'item_stack') &&
-            e.position.distanceTo(originPos) <= 6
+            e.position.distanceTo(originPos) <= 8
     );
     if (!hasNearbyDrop || isAborted()) return;
-    await pickupItems(bot, { radius: 8, timeoutMs: 6_000 }, { isAborted });
+    await pickupItems(bot, { radius: 9, timeoutMs: 7_000 }, { isAborted });
 }
 
 function findTreeCluster(bot, startPos, maxLogs = 48) {

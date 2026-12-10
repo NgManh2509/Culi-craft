@@ -1,3 +1,4 @@
+import json
 from typing import Any
 
 from google import genai
@@ -26,6 +27,7 @@ class GeminiProvider:
     @staticmethod
     def _format_input(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         steps: list[dict[str, Any]] = []
+        unsigned_call_ids: set[str] = set()
 
         for msg in messages:
             role = msg.get("role", "user")
@@ -39,7 +41,26 @@ class GeminiProvider:
                     }
                 )
             elif role == "assistant":
-                for sig in msg.get("thought_signatures") or []:
+                tool_calls = msg.get("tool_calls") or []
+                thought_sigs = msg.get("thought_signatures") or []
+
+                if tool_calls and not thought_sigs:
+                    parts: list[str] = []
+                    if content_text:
+                        parts.append(content_text)
+                    for tc in tool_calls:
+                        unsigned_call_ids.add(str(tc.get("id", "")))
+                        args_json = json.dumps(tc.get("arguments", {}), ensure_ascii=False)
+                        parts.append(f"[Previous tool call] {tc.get('name', '')}({args_json})")
+                    steps.append(
+                        {
+                            "type": "model_output",
+                            "content": [{"type": "text", "text": "\n".join(parts)}],
+                        }
+                    )
+                    continue
+
+                for sig in thought_sigs:
                     steps.append(
                         {
                             "type": "thought",
@@ -53,7 +74,7 @@ class GeminiProvider:
                             "content": [{"type": "text", "text": content_text}],
                         }
                     )
-                for tc in msg.get("tool_calls") or []:
+                for tc in tool_calls:
                     steps.append(
                         {
                             "type": "function_call",
@@ -63,14 +84,29 @@ class GeminiProvider:
                         }
                     )
             elif role == "tool":
-                steps.append(
-                    {
-                        "type": "function_result",
-                        "call_id": msg.get("tool_call_id", ""),
-                        "name": msg.get("name", ""),
-                        "result": content_text,
-                    }
-                )
+                call_id = str(msg.get("tool_call_id", ""))
+                tool_name = str(msg.get("name", ""))
+                if call_id in unsigned_call_ids:
+                    steps.append(
+                        {
+                            "type": "user_input",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": f"[Previous tool result for {tool_name}]: {content_text}",
+                                }
+                            ],
+                        }
+                    )
+                else:
+                    steps.append(
+                        {
+                            "type": "function_result",
+                            "call_id": call_id,
+                            "name": tool_name,
+                            "result": content_text,
+                        }
+                    )
 
         return steps
 

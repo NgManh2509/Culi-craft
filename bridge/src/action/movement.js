@@ -1,9 +1,34 @@
 import pathfinderPkg from 'mineflayer-pathfinder';
 
 const { pathfinder, Movements, goals } = pathfinderPkg;
-const { GoalNear, GoalBlock, GoalXZ } = goals;
+const { Goal, GoalNear, GoalBlock, GoalXZ } = goals;
 
 export { pathfinder };
+
+class GoalNearSameLevel extends Goal {
+    constructor(x, y, z, range, maxDy = 1) {
+        super();
+        this.x = Math.floor(x);
+        this.y = Math.floor(y);
+        this.z = Math.floor(z);
+        this.rangeSq = range * range;
+        this.maxDy = maxDy;
+    }
+
+    heuristic(node) {
+        const dx = Math.abs(this.x - node.x);
+        const dy = Math.abs(this.y - node.y);
+        const dz = Math.abs(this.z - node.z);
+        return Math.abs(dx - dz) + Math.min(dx, dz) * Math.SQRT2 + dy;
+    }
+
+    isEnd(node) {
+        const dx = this.x - node.x;
+        const dy = this.y - node.y;
+        const dz = this.z - node.z;
+        return dx * dx + dz * dz <= this.rangeSq && Math.abs(dy) <= this.maxDy;
+    }
+}
 
 export const FLOWERS = new Set([
     'dandelion',
@@ -34,13 +59,44 @@ export const FLOWERS = new Set([
 
 const SCAFFOLD_NAMES = [
     'dirt',
+    'coarse_dirt',
+    'rooted_dirt',
+    'grass_block',
     'cobblestone',
     'cobbled_deepslate',
+    'stone',
+    'deepslate',
     'netherrack',
     'andesite',
     'diorite',
     'granite',
     'tuff',
+    'sandstone',
+    'red_sandstone',
+    'mud',
+    'clay',
+    'moss_block',
+    'calcite',
+    'basalt',
+    'blackstone',
+    'end_stone',
+    'oak_planks',
+    'spruce_planks',
+    'birch_planks',
+    'jungle_planks',
+    'acacia_planks',
+    'dark_oak_planks',
+    'mangrove_planks',
+    'cherry_planks',
+    'bamboo_planks',
+    'oak_log',
+    'spruce_log',
+    'birch_log',
+    'jungle_log',
+    'acacia_log',
+    'dark_oak_log',
+    'mangrove_log',
+    'cherry_log',
 ];
 
 export const PROTECTED_BLOCK_PATTERN =
@@ -70,7 +126,7 @@ export function createMovements(bot, { allowDig = false, allowTower = true } = {
 }
 
 export function configureMovements(bot) {
-    const movements = createMovements(bot, { allowDig: false, allowTower: true });
+    const movements = createMovements(bot, { allowDig: false, allowTower: false });
     bot.pathfinder.setMovements(movements);
     return movements;
 }
@@ -129,7 +185,21 @@ export async function gotoWithTimeout(bot, goal, timeoutMs = 20_000, { allowDigF
         return first;
     }
 
-    console.log('[Movement] Bị kẹt đường, bật tạm chế độ đào bậc thang thoát hố...');
+    const towerMovements = createMovements(bot, { allowDig: false, allowTower: true });
+    if (towerMovements.countScaffoldingItems() > 0) {
+        console.log('[Movement] Bị kẹt đường, bật tạm chế độ đặt block thoát hố...');
+        bot.pathfinder.setMovements(towerMovements);
+        try {
+            const towerRes = await runGotoOnce(bot, goal, timeoutMs);
+            if (towerRes.ok || towerRes.stopped || !towerRes.noPath) {
+                return towerRes;
+            }
+        } finally {
+            configureMovements(bot);
+        }
+    }
+
+    console.log('[Movement] Vẫn bị kẹt đường, bật tạm chế độ đào bậc thang thoát hố...');
     bot.pathfinder.setMovements(createMovements(bot, { allowDig: true, allowTower: true }));
     try {
         return await runGotoOnce(bot, goal, timeoutMs);
@@ -244,7 +314,9 @@ export async function goToPlayer(
     console.log(`[Action] ${movingMsg}`);
     bot.chat(movingMsg);
 
-    const res = await gotoWithTimeout(bot, new GoalNear(x, y, z, range), timeoutMs);
+    const botY = Math.floor(bot.entity.position.y);
+    const maxDy = Math.abs(Math.floor(y) - botY) >= 2 ? 0 : 1;
+    const res = await gotoWithTimeout(bot, new GoalNearSameLevel(x, y, z, range, maxDy), timeoutMs);
 
     if (res.ok) {
         const arrivedMsg = `Đã đến chỗ ${playerName}!`;

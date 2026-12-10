@@ -227,6 +227,70 @@ TOOLS: tuple[ToolSpec, ...] = (
             "required": [],
         },
     ),
+        ToolSpec(
+        name="place_block",
+        description=(
+            "Đặt một block từ túi đồ (như 'crafting_table', 'furnace', 'torch', 'chest') "
+            "xuống ô đất trống an toàn gần bot."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "blockName": {
+                    "type": "string",
+                    "description": "Tên block trong túi đồ cần đặt (vd: 'crafting_table', 'furnace', 'torch').",
+                },
+            },
+            "required": ["blockName"],
+        },
+    ),
+    ToolSpec(
+        name="craft_item",
+        description=(
+            "Chế tạo vật phẩm từ nguyên liệu trong túi đồ (vd: 'planks', 'stick', 'crafting_table', "
+            "'wooden_pickaxe', 'stone_pickaxe', 'furnace', 'torch'). Tự tìm hoặc đặt crafting_table nếu cần; "
+            "nếu thiếu nguyên liệu sẽ trả về danh sách thiếu."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "itemName": {
+                    "type": "string",
+                    "description": "Tên vật phẩm Minecraft cần chế tạo (vd: 'planks', 'stick', 'stone_pickaxe', 'furnace').",
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Số lượng thành phẩm muốn chế tạo (mặc định 1).",
+                },
+            },
+            "required": ["itemName"],
+        },
+    ),
+    ToolSpec(
+        name="smelt_item",
+        description=(
+            "Nung vật phẩm trong lò nung (tự tìm hoặc đặt 'furnace' gần bot, nạp nhiên liệu và lấy thành phẩm). "
+            "Nhận cả tên nguyên liệu thô (vd: 'raw_iron', 'beef', 'sand') hoặc thành phẩm ('iron_ingot', 'cooked_beef', 'glass')."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "itemName": {
+                    "type": "string",
+                    "description": "Tên nguyên liệu cần nung hoặc thành phẩm muốn nhận (vd: 'raw_iron', 'iron_ingot', 'beef').",
+                },
+                "fuelName": {
+                    "type": "string",
+                    "description": "Tên nhiên liệu cụ thể (vd: 'coal', 'charcoal', 'oak_planks'). Để trống để bot tự chọn.",
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Số lượng cần nung (mặc định 1, tối đa 16).",
+                },
+            },
+            "required": ["itemName"],
+        },
+    ),
 )
 
 TOOL_MAP: dict[str, ToolSpec]={}
